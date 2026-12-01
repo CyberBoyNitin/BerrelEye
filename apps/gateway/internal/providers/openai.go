@@ -29,8 +29,13 @@ type openAIReq struct {
 	MaxComplTokens *int            `json:"max_completion_tokens,omitempty"`
 	Stream         bool            `json:"stream,omitempty"`
 	Stop           any             `json:"stop,omitempty"`
-	ResponseFormat any             `json:"response_format,omitempty"`
-	Tools          any             `json:"tools,omitempty"`
+	ResponseFormat   any             `json:"response_format,omitempty"`
+	Tools            any             `json:"tools,omitempty"`
+	TopP             *float64        `json:"top_p,omitempty"`
+	PresencePenalty  *float64        `json:"presence_penalty,omitempty"`
+	FrequencyPenalty *float64        `json:"frequency_penalty,omitempty"`
+	StreamOptions    any             `json:"stream_options,omitempty"`
+	Store            any             `json:"store,omitempty"`
 }
 
 type openAIResp struct {
@@ -114,7 +119,7 @@ func doOAIRequest(ctx context.Context, baseURL, apiKey string, body openAIReq, s
 }
 
 func (OpenAI) ChatCompletion(ctx context.Context, model string, messages []models.ChatMessage, p Params, apiKey, baseURL string) (*Result, error) {
-	body := openAIReq{Model: model, Messages: toOAIMessages(messages), Temperature: p.Temperature, MaxTokens: p.MaxTokens, Stop: p.Stop, ResponseFormat: p.ResponseFormat, Tools: p.Tools}
+	body := openAIReq{Model: model, Messages: toOAIMessages(messages), Temperature: p.Temperature, MaxTokens: p.MaxTokens, Stop: p.Stop, ResponseFormat: p.ResponseFormat, Tools: p.Tools, TopP: p.TopP, PresencePenalty: p.PresencePenalty, FrequencyPenalty: p.FrequencyPenalty, StreamOptions: p.StreamOptions, Store: p.Store}
 	if p.MaxTokens == nil && p.TopP == nil {
 		_ = p
 	}
@@ -140,7 +145,7 @@ func (OpenAI) ChatCompletion(ctx context.Context, model string, messages []model
 }
 
 func (OpenAI) StreamChatCompletion(ctx context.Context, model string, messages []models.ChatMessage, p Params, apiKey, baseURL string, emit func(StreamChunk) error) (*Result, error) {
-	body := openAIReq{Model: model, Messages: toOAIMessages(messages), Temperature: p.Temperature, MaxTokens: p.MaxTokens, Stop: p.Stop, ResponseFormat: p.ResponseFormat, Tools: p.Tools}
+	body := openAIReq{Model: model, Messages: toOAIMessages(messages), Temperature: p.Temperature, MaxTokens: p.MaxTokens, Stop: p.Stop, ResponseFormat: p.ResponseFormat, Tools: p.Tools, TopP: p.TopP, PresencePenalty: p.PresencePenalty, FrequencyPenalty: p.FrequencyPenalty, StreamOptions: p.StreamOptions, Store: p.Store}
 	var sb strings.Builder
 	in, out := 0, 0
 	est := true

@@ -136,6 +136,56 @@ export interface RequestsResponse {
   total: number;
 }
 
+export interface CompressionSummary {
+  requests: number;
+  messages_compressed: number;
+  original_bytes: number;
+  compressed_bytes: number;
+  bytes_saved: number;
+  tokens_saved: number;
+  fallbacks: number;
+  reduction_percent: number;
+}
+
+export interface CompressionRecord {
+  id: string;
+  request_id: string;
+  messages_compressed: number;
+  original_bytes: number;
+  compressed_bytes: number;
+  bytes_saved: number;
+  tokens_saved: number;
+  strategy: string;
+  fallback: boolean;
+  created_at: string;
+}
+
+export interface ContextResponse {
+  window_days: number;
+  summary: CompressionSummary;
+  all_time: CompressionSummary;
+  recent: CompressionRecord[];
+  engine: {
+    url: string;
+    reachable: boolean;
+    status?: string;
+    engine_version?: string;
+    api_version?: number;
+    max_input_bytes?: number;
+    error?: string;
+  };
+  config: {
+    enabled: boolean;
+    min_bytes: number;
+    max_bytes: number;
+    strategy: string;
+    roles: string[];
+    min_savings_percent: number;
+    timeout_ms: number;
+  };
+  note: string;
+}
+
 export interface RoutingDecision {
   id: string;
   request_id: string;
@@ -266,6 +316,7 @@ export const ENDPOINTS = {
   providers: ["/api/providers", "/api/dashboard/providers"],
   providerAnalytics: ["/api/analytics/providers"],
   cacheAnalytics: ["/api/analytics/cache"],
+  context: ["/api/context", "/api/dashboard/context", "/api/analytics/context"],
   securitySummary: [
     "/api/dashboard/security",
     "/api/security/summary",

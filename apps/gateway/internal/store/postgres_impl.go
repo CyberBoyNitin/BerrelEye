@@ -592,6 +592,56 @@ func (p *Postgres) ListModelPrices() ([]*models.ModelPrice, error) {
 	return out, rows.Err()
 }
 
+func (p *Postgres) InsertCompression(c *models.CompressionRecord) error {
+	if c.ID == "" {
+		c.ID = uuid.NewString()
+	}
+	if c.CreatedAt.IsZero() {
+		c.CreatedAt = time.Now().UTC()
+	}
+	_, err := p.pool.Exec(ctx(), `INSERT INTO request_compression(id,organization_id,request_id,messages_compressed,original_bytes,compressed_bytes,bytes_saved,tokens_saved,strategy,fallback,created_at)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+		c.ID, c.OrganizationID, c.RequestID, c.MessagesCompressed, c.OriginalBytes, c.CompressedBytes, c.BytesSaved, c.TokensSaved, c.Strategy, c.Fallback, c.CreatedAt)
+	return err
+}
+
+func (p *Postgres) ListCompressions(orgID string, limit int) ([]*models.CompressionRecord, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := p.pool.Query(ctx(), `SELECT id,organization_id,request_id,messages_compressed,original_bytes,compressed_bytes,bytes_saved,tokens_saved,strategy,fallback,created_at
+		FROM request_compression WHERE organization_id=$1 ORDER BY created_at DESC LIMIT $2`, orgID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*models.CompressionRecord{}
+	for rows.Next() {
+		c := &models.CompressionRecord{}
+		if err := rows.Scan(&c.ID, &c.OrganizationID, &c.RequestID, &c.MessagesCompressed, &c.OriginalBytes, &c.CompressedBytes, &c.BytesSaved, &c.TokensSaved, &c.Strategy, &c.Fallback, &c.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (p *Postgres) CompressionSummary(orgID string, since time.Time) (*models.CompressionSummary, error) {
+	sum := &models.CompressionSummary{}
+	err := p.pool.QueryRow(ctx(), `SELECT COUNT(*), COALESCE(SUM(messages_compressed),0), COALESCE(SUM(original_bytes),0),
+		COALESCE(SUM(compressed_bytes),0), COALESCE(SUM(bytes_saved),0), COALESCE(SUM(tokens_saved),0),
+		COALESCE(SUM(CASE WHEN fallback THEN 1 ELSE 0 END),0)
+		FROM request_compression WHERE organization_id=$1 AND created_at >= $2`, orgID, since).
+		Scan(&sum.Requests, &sum.Messages, &sum.OriginalBytes, &sum.CompressedBytes, &sum.BytesSaved, &sum.TokensSaved, &sum.Fallbacks)
+	if err != nil {
+		return nil, err
+	}
+	if sum.OriginalBytes > 0 {
+		sum.ReductionPercent = float64(sum.BytesSaved) * 100 / float64(sum.OriginalBytes)
+	}
+	return sum, nil
+}
+
 func embeddingToVector(e []float32) string {
 	if len(e) == 0 {
 		return "[]"

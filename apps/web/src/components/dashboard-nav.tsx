@@ -22,6 +22,7 @@ import {
   ShieldCheck,
   SignOut,
   SquaresFour,
+  TextT,
   Users,
   type Icon,
 } from "@phosphor-icons/react";
@@ -48,6 +49,7 @@ const groups: Array<{ title: string; items: Section[] }> = [
       { href: "/dashboard/models", label: "Models", icon: ChartLine },
       { href: "/dashboard/providers", label: "Providers", icon: PlugsConnected },
       { href: "/dashboard/cache", label: "Cache", icon: Database },
+      { href: "/dashboard/context", label: "Context", icon: TextT },
     ],
   },
   {

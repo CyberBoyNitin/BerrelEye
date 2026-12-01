@@ -19,6 +19,8 @@ type Params struct {
 	TopP             *float64
 	PresencePenalty  *float64
 	FrequencyPenalty *float64
+	StreamOptions    any
+	Store            any
 }
 
 type Result struct {

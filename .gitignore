@@ -51,3 +51,12 @@ venv/
 *.sqlite
 *.db
 tmp/
+
+# Rust (ContextDrop component)
+apps/contextdrop/target/
+apps/contextdrop/**/target/
+**/*.rs.bk
+
+# Combined launcher runtime state
+.run/
+bin/

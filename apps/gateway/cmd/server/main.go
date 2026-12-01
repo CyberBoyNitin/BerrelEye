@@ -37,7 +37,7 @@ func main() {
 	}
 	Seed(st, cfg.SeedDemo)
 	srv := api.New(cfg, st)
-	addr := ":" + cfg.Port
+	addr := cfg.BindAddr + ":" + cfg.Port
 	observability.Info("gateway listening on " + addr + " store=" + cfg.StoreMode)
 	if err := http.ListenAndServe(addr, srv.Handler()); err != nil {
 		fmt.Fprintln(os.Stderr, "serve:", err)

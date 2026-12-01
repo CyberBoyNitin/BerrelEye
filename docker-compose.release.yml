@@ -35,6 +35,19 @@ services:
       timeout: 5s
       retries: 10
 
+  contextdrop:
+    image: ghcr.io/cyberboynitin/berreleye-contextdrop:${BERRELEYE_VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      CONTEXTDROP_ALLOW_NON_LOOPBACK: "true"
+    ports:
+      - "127.0.0.1:8787:8787"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
   gateway:
     image: ghcr.io/cyberboynitin/berreleye-gateway:${BERRELEYE_VERSION:-latest}
     restart: unless-stopped
@@ -49,6 +62,14 @@ services:
       SEED_DEMO: "${SEED_DEMO:-true}"
       CORS_ORIGIN: "${CORS_ORIGIN:-http://localhost:3000}"
       COOKIE_SECURE: "${COOKIE_SECURE:-false}"
+      CONTEXTDROP_ENABLED: "${CONTEXTDROP_ENABLED:-true}"
+      CONTEXTDROP_URL: http://contextdrop:8787
+      OPENAI_COMPAT_BASE_URL: "${OPENAI_COMPAT_BASE_URL:-}"
+      OPENAI_COMPAT_API_KEY: "${OPENAI_COMPAT_API_KEY:-${OMNIROUTE_API_KEY:-}}"
+      CONTEXTDROP_MIN_BYTES: "${CONTEXTDROP_MIN_BYTES:-4096}"
+      CONTEXTDROP_STRATEGY: "${CONTEXTDROP_STRATEGY:-balanced}"
+      CONTEXTDROP_ROLES: "${CONTEXTDROP_ROLES:-tool}"
+      BIND_ADDR: 0.0.0.0
       PORT: "8080"
     ports:
       - "8080:8080"
@@ -58,6 +79,8 @@ services:
       redis:
         condition: service_healthy
       ml-service:
+        condition: service_healthy
+      contextdrop:
         condition: service_healthy
 
   ml-service:
@@ -78,6 +101,7 @@ services:
     environment:
       GATEWAY_INTERNAL_URL: http://gateway:8080
       NEXT_PUBLIC_API_URL: http://localhost:8080
+      NEXT_PUBLIC_CONTEXTDROP_URL: http://localhost:8787
     ports:
       - "3000:3000"
     depends_on:

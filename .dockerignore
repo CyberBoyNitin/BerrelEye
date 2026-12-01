@@ -38,6 +38,9 @@ apps/gateway/server.exe
 *.test
 *.out
 
+# Rust build artifacts
+**/target
+
 # Logs, screenshots, OS noise
 **/*.log
 **/*.png

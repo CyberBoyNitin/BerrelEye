@@ -3,10 +3,13 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 
+	"github.com/CyberBoyNitin/BerrelEye/apps/gateway/internal/contextdrop"
 	"github.com/CyberBoyNitin/BerrelEye/apps/gateway/internal/gateway"
 	"github.com/CyberBoyNitin/BerrelEye/apps/gateway/internal/models"
+	"github.com/CyberBoyNitin/BerrelEye/apps/gateway/internal/observability"
 )
 
 func (s *Server) routes() {
@@ -35,6 +38,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/analytics/models", s.handleModelAnalytics)
 	s.mux.HandleFunc("/api/analytics/providers", s.handleProviderAnalytics)
 	s.mux.HandleFunc("/api/analytics/cache", s.handleCacheAnalytics)
+	s.mux.HandleFunc("/api/context", s.handleContext)
+	s.mux.HandleFunc("/api/dashboard/context", s.handleContext)
+	s.mux.HandleFunc("/api/analytics/context", s.handleContext)
 	s.mux.HandleFunc("/api/security/events", s.handleSecurityEvents)
 	s.mux.HandleFunc("/api/budgets", s.handleBudgets)
 	s.mux.HandleFunc("/api/audit", s.handleAudit)
@@ -126,7 +132,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 	rawBytes, _ := json.Marshal(raw)
 	// explicit unsupported-param guard: reject unknown top-level fields that change behavior
-	allowed := map[string]bool{"model": true, "messages": true, "temperature": true, "max_tokens": true, "max_completion_tokens": true, "stream": true, "stop": true, "response_format": true, "tools": true, "top_p": true, "presence_penalty": true, "frequency_penalty": true}
+	allowed := map[string]bool{"model": true, "messages": true, "temperature": true, "max_tokens": true, "max_completion_tokens": true, "stream": true, "stream_options": true, "store": true, "stop": true, "response_format": true, "tools": true, "top_p": true, "presence_penalty": true, "frequency_penalty": true}
 	for k := range raw {
 		if !allowed[k] {
 			writeErr(w, r, 400, "unsupported_parameter", "Unsupported parameter: "+k)
@@ -136,6 +142,35 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	if err := json.Unmarshal(rawBytes, &req); err != nil {
 		writeErr(w, r, 400, "invalid_request", "Invalid request shape.")
 		return
+	}
+
+	// ContextDrop automatic compression: compress eligible tool output before
+	// PII detection, cache lookup, routing, and provider execution. Fail-open.
+	cdStats := contextdrop.Apply(r.Context(), s.contextDrop, contextdrop.OptionsFromConfig(s.cfg), req.Messages)
+	if cdStats.Applied {
+		h := w.Header()
+		h.Set("X-ContextDrop-Applied", "true")
+		h.Set("X-ContextDrop-Saved-Bytes", strconv.Itoa(cdStats.BytesSaved))
+		h.Set("X-ContextDrop-Messages", strconv.Itoa(cdStats.Messages))
+		h.Set("X-ContextDrop-Tokens-Saved", strconv.Itoa(cdStats.TokensSaved))
+		h.Set("X-ContextDrop-Reduction", strconv.FormatFloat(cdStats.ReductionPct, 'f', 1, 64))
+	}
+	if cdStats.Err != "" {
+		observability.Warn("contextdrop compression degraded; forwarding original content",
+			"request_id", w.Header().Get("X-Request-Id"), "error", cdStats.Err)
+	}
+	if cdStats.Considered > 0 {
+		_ = s.store.InsertCompression(&models.CompressionRecord{
+			OrganizationID:     a.OrgID,
+			RequestID:          w.Header().Get("X-Request-Id"),
+			MessagesCompressed: cdStats.Messages,
+			OriginalBytes:      cdStats.OriginalBytes,
+			CompressedBytes:    cdStats.CompressedBytes,
+			BytesSaved:         cdStats.BytesSaved,
+			TokensSaved:        cdStats.TokensSaved,
+			Strategy:           cdStats.Strategy,
+			Fallback:           cdStats.Fallbacks > 0,
+		})
 	}
 	deps := s.deps()
 	clientIP := r.Header.Get("X-Forwarded-For")

@@ -37,10 +37,11 @@ type Memory struct {
 	cacheHits   map[string]int64
 	cacheReqs   map[string]int64
 	alerts      map[string]*models.Alert
-	reqMsgs     map[string][]*models.RequestMessage
-	reqUsage    map[string]*models.RequestUsage
-	reqCosts    map[string]*models.RequestCost
-	modelPrices map[string]*models.ModelPrice
+	reqMsgs      map[string][]*models.RequestMessage
+	reqUsage     map[string]*models.RequestUsage
+	reqCosts     map[string]*models.RequestCost
+	modelPrices  map[string]*models.ModelPrice
+	compressions []*models.CompressionRecord
 }
 
 type session struct {
@@ -715,4 +716,58 @@ func (m *Memory) ListModelPrices() ([]*models.ModelPrice, error) {
 		out = append(out, p)
 	}
 	return out, nil
+}
+
+func (m *Memory) InsertCompression(c *models.CompressionRecord) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if c.ID == "" {
+		c.ID = uuid.NewString()
+	}
+	if c.CreatedAt.IsZero() {
+		c.CreatedAt = time.Now().UTC()
+	}
+	m.compressions = append(m.compressions, c)
+	return nil
+}
+
+func (m *Memory) ListCompressions(orgID string, limit int) ([]*models.CompressionRecord, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := []*models.CompressionRecord{}
+	for i := len(m.compressions) - 1; i >= 0; i-- {
+		c := m.compressions[i]
+		if c.OrganizationID != orgID {
+			continue
+		}
+		out = append(out, c)
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+	}
+	return out, nil
+}
+
+func (m *Memory) CompressionSummary(orgID string, since time.Time) (*models.CompressionSummary, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	sum := &models.CompressionSummary{}
+	for _, c := range m.compressions {
+		if c.OrganizationID != orgID || c.CreatedAt.Before(since) {
+			continue
+		}
+		sum.Requests++
+		sum.Messages += c.MessagesCompressed
+		sum.OriginalBytes += c.OriginalBytes
+		sum.CompressedBytes += c.CompressedBytes
+		sum.BytesSaved += c.BytesSaved
+		sum.TokensSaved += c.TokensSaved
+		if c.Fallback {
+			sum.Fallbacks++
+		}
+	}
+	if sum.OriginalBytes > 0 {
+		sum.ReductionPercent = float64(sum.BytesSaved) * 100 / float64(sum.OriginalBytes)
+	}
+	return sum, nil
 }

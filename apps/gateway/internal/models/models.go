@@ -104,6 +104,11 @@ type ChatCompletionRequest struct {
 	Stop                any           `json:"stop,omitempty"`
 	ResponseFormat      any           `json:"response_format,omitempty"`
 	Tools               any           `json:"tools,omitempty"`
+	TopP                *float64      `json:"top_p,omitempty"`
+	PresencePenalty     *float64      `json:"presence_penalty,omitempty"`
+	FrequencyPenalty    *float64      `json:"frequency_penalty,omitempty"`
+	StreamOptions       any           `json:"stream_options,omitempty"`
+	Store               any           `json:"store,omitempty"`
 }
 
 type RequestRecord struct {
@@ -227,4 +232,32 @@ type ModelPrice struct {
 	InputPrice  float64   `json:"input_price"`
 	OutputPrice float64   `json:"output_price"`
 	EffectiveAt time.Time `json:"effective_at"`
+}
+
+// CompressionRecord is one automatic ContextDrop pass over a gateway request.
+// Only sizes and counts are stored; message content is never persisted here.
+type CompressionRecord struct {
+	ID                 string    `json:"id"`
+	OrganizationID     string    `json:"organization_id"`
+	RequestID          string    `json:"request_id"`
+	MessagesCompressed int       `json:"messages_compressed"`
+	OriginalBytes      int       `json:"original_bytes"`
+	CompressedBytes    int       `json:"compressed_bytes"`
+	BytesSaved         int       `json:"bytes_saved"`
+	TokensSaved        int       `json:"tokens_saved"`
+	Strategy           string    `json:"strategy"`
+	Fallback           bool      `json:"fallback"`
+	CreatedAt          time.Time `json:"created_at"`
+}
+
+// CompressionSummary aggregates ContextDrop activity for the dashboard.
+type CompressionSummary struct {
+	Requests         int     `json:"requests"`
+	Messages         int     `json:"messages_compressed"`
+	OriginalBytes    int     `json:"original_bytes"`
+	CompressedBytes  int     `json:"compressed_bytes"`
+	BytesSaved       int     `json:"bytes_saved"`
+	TokensSaved      int     `json:"tokens_saved"`
+	Fallbacks        int     `json:"fallbacks"`
+	ReductionPercent float64 `json:"reduction_percent"`
 }

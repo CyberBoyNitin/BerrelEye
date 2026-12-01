@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+
 	"github.com/CyberBoyNitin/BerrelEye/apps/gateway/internal/auth"
 	"github.com/CyberBoyNitin/BerrelEye/apps/gateway/internal/config"
 	"github.com/CyberBoyNitin/BerrelEye/apps/gateway/internal/gateway"
@@ -20,6 +22,16 @@ func Seed(st store.Store, demo bool) {
 		{Provider: "openai", ModelName: "gpt-4o", InputPrice: 2.50, OutputPrice: 10.00, ContextWindow: 128000, Capabilities: []string{"coding", "reasoning", "json", "tool_use", "long_context"}, SupportsStream: true, SupportsTools: true, SupportsJSON: true, QualityTier: "HIGH", LatencyTier: "MEDIUM", Enabled: true},
 		{Provider: "anthropic", ModelName: "claude-3-5-sonnet", InputPrice: 3.00, OutputPrice: 15.00, ContextWindow: 200000, Capabilities: []string{"coding", "reasoning", "json", "tool_use", "long_context"}, SupportsStream: true, SupportsTools: true, SupportsJSON: true, QualityTier: "HIGH", LatencyTier: "MEDIUM", Enabled: true},
 		{Provider: "compat", ModelName: "compat-cheap", InputPrice: 0.10, OutputPrice: 0.30, ContextWindow: 32000, Capabilities: []string{"json"}, SupportsStream: true, SupportsTools: false, SupportsJSON: true, QualityTier: "LOW", LatencyTier: "LOW", Enabled: true},
+		// OmniRoute-compatible names used by the harness installer. When
+		// OPENAI_COMPAT_BASE_URL/KEY point at OmniRoute these are real, free
+		// models; otherwise the compat provider falls back to mock responses.
+		{Provider: "compat", ModelName: "kc/openrouter/free", InputPrice: 0, OutputPrice: 0, ContextWindow: 128000, Capabilities: []string{"coding", "json", "tool_use", "long_context"}, SupportsStream: true, SupportsTools: true, SupportsJSON: true, QualityTier: "HIGH", LatencyTier: "LOW", Enabled: true},
+		{Provider: "compat", ModelName: "openrouter/openrouter/free", InputPrice: 0, OutputPrice: 0, ContextWindow: 128000, Capabilities: []string{"coding", "json", "tool_use", "long_context"}, SupportsStream: true, SupportsTools: true, SupportsJSON: true, QualityTier: "HIGH", LatencyTier: "LOW", Enabled: true},
+		{Provider: "compat", ModelName: "auto/coding:free", InputPrice: 0, OutputPrice: 0, ContextWindow: 128000, Capabilities: []string{"coding", "json", "tool_use", "long_context"}, SupportsStream: true, SupportsTools: true, SupportsJSON: true, QualityTier: "HIGH", LatencyTier: "LOW", Enabled: true},
+		{Provider: "compat", ModelName: "auto", InputPrice: 0, OutputPrice: 0, ContextWindow: 128000, Capabilities: []string{"coding", "json", "tool_use"}, SupportsStream: true, SupportsTools: true, SupportsJSON: true, QualityTier: "HIGH", LatencyTier: "LOW", Enabled: true},
+		{Provider: "compat", ModelName: "auto/best-free", InputPrice: 0, OutputPrice: 0, ContextWindow: 128000, Capabilities: []string{"coding", "json", "tool_use"}, SupportsStream: true, SupportsTools: true, SupportsJSON: true, QualityTier: "HIGH", LatencyTier: "LOW", Enabled: true},
+		{Provider: "compat", ModelName: "auto/coding", InputPrice: 0, OutputPrice: 0, ContextWindow: 128000, Capabilities: []string{"coding", "json", "tool_use"}, SupportsStream: true, SupportsTools: true, SupportsJSON: true, QualityTier: "HIGH", LatencyTier: "LOW", Enabled: true},
+		{Provider: "compat", ModelName: "auto/cheap", InputPrice: 0, OutputPrice: 0, ContextWindow: 128000, Capabilities: []string{"json"}, SupportsStream: true, SupportsTools: false, SupportsJSON: true, QualityTier: "MEDIUM", LatencyTier: "LOW", Enabled: true},
 	}
 	for _, m := range registry {
 		_ = st.UpsertModel(m)
@@ -52,6 +64,17 @@ func Seed(st store.Store, demo bool) {
 			Environment: "test", KeyPrefix: gateway.LocalTestClientKey[:12],
 			KeyHash:     auth.HashKey(gateway.LocalTestClientKey),
 			Permissions: "gateway:chat"})
+	}
+	// Optional local-development key. Never set this in a shared or public
+	// deployment; the launcher uses it so a fresh checkout can be wired into
+	// a harness without a dashboard round-trip.
+	if devKey := os.Getenv("BERRELEYE_DEV_KEY"); devKey != "" {
+		if _, err := st.GetAPIKeyByHash(auth.HashKey(devKey)); err != nil {
+			_ = st.CreateAPIKey(&models.APIKey{OrganizationID: org.ID, Name: "local-dev",
+				Environment: "test", KeyPrefix: devKey[:min(12, len(devKey))],
+				KeyHash:     auth.HashKey(devKey),
+				Permissions: "gateway:chat"})
+		}
 	}
 	_, _, _ = u, org, err
 }

@@ -622,7 +622,7 @@ func toParams(req models.ChatCompletionRequest) providers.Params {
 	if maxTok == nil {
 		maxTok = req.MaxCompletionTokens
 	}
-	return providers.Params{Temperature: req.Temperature, MaxTokens: maxTok, Stop: req.Stop, ResponseFormat: req.ResponseFormat, Tools: req.Tools, Stream: req.Stream}
+	return providers.Params{Temperature: req.Temperature, MaxTokens: maxTok, Stop: req.Stop, ResponseFormat: req.ResponseFormat, Tools: req.Tools, Stream: req.Stream, TopP: req.TopP, PresencePenalty: req.PresencePenalty, FrequencyPenalty: req.FrequencyPenalty, StreamOptions: req.StreamOptions, Store: req.Store}
 }
 
 func systemPrompt(ms []models.ChatMessage) string {
@@ -718,6 +718,16 @@ func ProxyStreamWithIP(ctx context.Context, d *Deps, a *AuthResult, req models.C
 			ttft = time.Since(start).Milliseconds()
 		}
 		if ch.Done {
+			// OpenAI-compatible clients require a terminal chunk carrying a
+			// finish_reason before the [DONE] sentinel. Without it, tools such
+			// as OpenCode treat the stream as interrupted and retry.
+			final, _ := json.Marshal(map[string]any{
+				"id": requestID, "object": "chat.completion.chunk", "created": time.Now().Unix(),
+				"model": selected,
+				"choices": []any{map[string]any{"index": 0, "delta": map[string]any{}, "finish_reason": "stop"}},
+				"usage": map[string]any{"prompt_tokens": ch.InputTokens, "completion_tokens": ch.OutputTokens, "total_tokens": ch.InputTokens + ch.OutputTokens},
+			})
+			_, _ = io.WriteString(w, "data: "+string(final)+"\n\n")
 			_, _ = io.WriteString(w, "data: [DONE]\n\n")
 			flusher.Flush()
 			return nil

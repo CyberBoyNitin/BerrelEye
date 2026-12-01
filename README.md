@@ -1,127 +1,211 @@
-# BerrelEye — AI Cost Optimization Gateway
+# BerrelEye + ContextDrop
 
-> "Cloudflare for LLM cost optimization" (internal mental model, not branding.)
+**One stack for cheaper model traffic and smaller agent context.**
 
-Companies point their existing OpenAI-compatible traffic at BerrelEye.
-We observe usage, calculate real costs, find cheaper routes, enforce
-security/caching/budgets, and prove savings in the dashboard.
+> "Cloudflare for LLM cost optimization" was the internal mental model for
+> BerrelEye. ContextDrop adds evidence-preserving context compression. Together
+> they are one local-first product: point a harness at the gateway and it gets
+> both automatically.
 
-BerrelEye is free and open source (MIT). Self-host it — there is no
-subscription, per-request fee, or payment to use it.
+- **BerrelEye** (Go) is an OpenAI-compatible gateway: it records real cost,
+  routes to cheaper models, caches, enforces budgets, and redacts PII.
+- **ContextDrop** (Rust) deterministically compresses build logs, test output,
+  and structured logs while protecting errors, stack frames, and assertions.
 
-## Quickstart (Docker)
+The gateway calls ContextDrop's local API **before** PII detection, caching,
+routing, and provider execution. Large `tool` messages arrive at the model
+smaller; no agent has to remember to call a tool. ContextDrop's stdio MCP server
+is also installed, so the same harness can compress a log file explicitly.
 
-### From source
+Both projects remain free and open source: BerrelEye is MIT, the embedded
+ContextDrop component is Apache-2.0. Self-host it — no subscription or
+per-request fee.
+
+---
+
+## Quickstart
+
+### Local launcher (recommended)
+
+Requires Python 3.9+, Go 1.22+, Rust 1.85+, and Node 18+.
+
+```powershell
+python scripts/berreleye.py up --with-web
+python scripts/integrate.py --harness auto --api-key sk-berreleye-local-dev
+```
+
+`up` builds missing binaries, starts ContextDrop on `127.0.0.1:8787`, starts the
+gateway on `127.0.0.1:8080`, and prints the local key. The bundled dev key only
+exists because `SEED_DEMO` defaults to true — never use it outside a trusted
+machine. Stop everything with `python scripts/berreleye.py down`.
+
+### Docker
 
 ```bash
-git clone https://github.com/CyberBoyNitin/BerrelEye.git
-cd BerrelEye
 cp .env.example .env
-# set ENCRYPTION_KEY (openssl rand -base64 32) and provider keys in .env
+# set ENCRYPTION_KEY (openssl rand -base64 32) and provider keys
 docker compose up --build
 ```
 
-### Prebuilt images (tagged releases)
-
-```bash
-git clone https://github.com/CyberBoyNitin/BerrelEye.git
-cd BerrelEye
-cp .env.example .env
-docker compose -f docker-compose.release.yml up -d
-# pin a version: BERRELEYE_VERSION=1.0.0 docker compose -f docker-compose.release.yml up -d
-```
-
 - Gateway: http://localhost:8080 (`/health`, `/ready`, `/v1/*`)
-- Dashboard: http://localhost:3000
-- ML service: http://localhost:8001
+- ContextDrop API + dashboard: http://localhost:8787
+- BerrelEye dashboard: http://localhost:3000
 
-Onboarding: sign up at `/signup` → add provider in Settings →
-create API key in API Keys → send:
+The Compose stack publishes ContextDrop on loopback only. The API is
+unauthenticated, so never expose it to an untrusted network.
+
+### First request
 
 ```bash
 curl http://localhost:8080/v1/chat/completions \
-  -H "Authorization: Bearer YOUR_KEY" \
+  -H "Authorization: Bearer sk-berreleye-local-dev" \
   -H "Content-Type: application/json" \
   -d '{"model": "auto", "messages": [{"role": "user", "content": "Hello"}]}'
 ```
 
-Shadow mode (default) analyzes traffic without rerouting. Switch a
-routing policy to `AUTO` to let the gateway choose cheaper models —
-every decision carries recorded reasons inspectable in Request detail.
+When a request contains a tool message above the threshold, the response also
+carries `X-ContextDrop-Applied`, `X-ContextDrop-Saved-Bytes`,
+`X-ContextDrop-Messages`, `X-ContextDrop-Tokens-Saved`, and
+`X-ContextDrop-Reduction`. The dashboard's **Context** page shows the same
+numbers, aggregated per organization.
 
-## Local dev without Docker
+---
 
-Gateway runs with zero infra: omit `DATABASE_URL` and it uses an
-in-process store; Redis unreachable → in-process rate limiting;
-`ML_SERVICE_URL` empty → deterministic regex PII + hash embeddings.
-Set real provider keys for real completions; otherwise the `mock`
-provider returns clearly-marked synthetic responses so the full
-lifecycle (auth → routing → cost → dashboard) is exercisable.
+## How it works
 
-```bash
-# gateway (requires Go 1.22+)
-cd apps/gateway && STORE=memory SEED_DEMO=true go run ./cmd/server
-# ml-service
-cd apps/ml-service && pip install -r requirements.txt && uvicorn app:app --port 8001
-# web
-cd apps/web && npm install && npm run dev
 ```
+HARNESS (OpenCode, Codex, Cursor, Claude Code, Gemini, Windsurf, ...)
+   |  OpenAI-compatible /v1  +  ContextDrop MCP tools
+   v
+BERRELEYE GATEWAY :8080
+   |  auth -> VALIDATE -> CONTEXTDROP COMPRESS -> policy -> budget
+   |        -> PII -> cache -> routing -> provider (retry/fallback)
+   |        -> cost -> telemetry -> OpenAI-compatible response
+   +--> ContextDrop API :8787 (local, deterministic, no model call)
+   +--> Postgres/Redis + ML service (optional)
+   +--> Next.js dashboard :3000 (/dashboard/context)
+```
+
+Automatic compression is deliberately narrow and fail-open:
+
+- Only configured roles are touched (`tool` by default), and only messages
+  above `CONTEXTDROP_MIN_BYTES` (4 KiB) and below the engine's 1 MB limit.
+- A compressed message is used only when it is smaller by at least
+  `CONTEXTDROP_MIN_SAVINGS_PCT` (5%) **and** ContextDrop reports that all
+  preservation checks passed.
+- If the engine is unreachable or slow, the original message is forwarded.
+  After three consecutive failures a 30-second circuit breaker skips calls.
+- Sizes and counts are persisted; message content never enters the compression
+  telemetry table.
+
+See [docs/CONTEXTDROP.md](docs/CONTEXTDROP.md) for the full contract.
+
+---
+
+## Harness integration
+
+Run one installer; it detects local harnesses and writes provider, MCP, and
+instruction entries. Every file it changes is backed up first, and rerunning is
+idempotent.
+
+```powershell
+python scripts/integrate.py --harness auto --api-key sk-berreleye-local-dev
+# Make BerrelEye the default provider for every prompt:
+python scripts/integrate.py --harness opencode --set-default --api-key sk-berreleye-local-dev
+python scripts/integrate.py --harness all --dry-run
+```
+
+`--set-default` sets OpenCode's `model` and `small_model` to
+`berreleye/<model>` (`--model`, default `kc/openrouter/free`). The gateway then
+receives every prompt and every token. That model is forwarded to the
+OpenAI-compatible upstream configured by `OPENAI_COMPAT_BASE_URL` — for this
+machine, OmniRoute. Keep that upstream running (`python scripts/berreleye.py up
+--with-upstream` starts it if needed) and verify with `berreleye.py doctor`.
+
+| Harness | BerrelEye provider | ContextDrop MCP | Agent policy |
+| --- | --- | --- | --- |
+| OpenCode | automatic | automatic | `AGENTS.md` |
+| Codex | automatic | automatic | `AGENTS.md` |
+| Cursor | base URL in Settings | automatic | always-on rule |
+| Claude Code | see note | automatic | `CLAUDE.md` |
+| Claude Desktop | see note | automatic | server instructions |
+| Gemini CLI | see note | automatic | `GEMINI.md` |
+| Windsurf | base URL in Settings | automatic | see docs |
+
+Claude Code, Claude Desktop, and Gemini CLI speak Anthropic or Gemini APIs, not
+OpenAI `/v1/chat/completions`. The installer still gives them ContextDrop and
+the usage policy; BerrelEye becomes their provider only once an Anthropic- or
+Gemini-compatible ingress is added. See [docs/HARNESSES.md](docs/HARNESSES.md)
+for manual steps and exact config paths.
+
+After installation, restart the harness. With OpenCode Code Mode the tools are
+`tools.contextdrop.*`; otherwise they are `contextdrop_*`.
+
+---
+
+## Configuration
+
+All settings are environment variables; see [.env.example](.env.example).
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `CONTEXTDROP_ENABLED` | `true` | Enable automatic compression |
+| `CONTEXTDROP_URL` | `http://127.0.0.1:8787` | Engine API base URL |
+| `CONTEXTDROP_MIN_BYTES` | `4096` | Minimum eligible message size |
+| `CONTEXTDROP_MAX_BYTES` | `1000000` | Engine hard limit |
+| `CONTEXTDROP_STRATEGY` | `balanced` | `conservative` / `balanced` / `aggressive` |
+| `CONTEXTDROP_INPUT_FORMAT` | `auto` | Engine input classification |
+| `CONTEXTDROP_ROLES` | `tool` | Comma-separated roles to compress |
+| `CONTEXTDROP_TIMEOUT_MS` | `1500` | Per-call timeout |
+| `CONTEXTDROP_MIN_SAVINGS_PCT` | `5` | Ignore tiny reductions |
+| `CONTEXTDROP_PRESERVE_PATTERNS` | empty | Literal identifiers to protect |
+| `BIND_ADDR` | `127.0.0.1` | Gateway bind address (Docker uses `0.0.0.0`) |
+
+---
 
 ## Repo layout
 
 ```
-apps/gateway      Go gateway (HTTP, auth, routing, providers, streaming, cost)
-apps/ml-service   FastAPI: PII detection, embeddings, classifier experiments
-apps/web          Next.js dashboard + landing + docs
-infra/migrations  Postgres + pgvector schema
-packages/shared-types  shared TS types + OpenAPI sketch
-docs/             architecture, api, deployment, security
-scripts/          seed helpers, load test (k6-style node script)
+apps/gateway            Go gateway, auth, routing, providers, cost, compression client
+apps/ml-service         FastAPI: PII detection, embeddings, classifier experiments
+apps/web                Next.js dashboard + landing + docs (Context page)
+apps/contextdrop        Embedded Rust engine: core, CLI, stdio MCP, local API, dashboard
+infra/migrations        Postgres migrations (003 = compression telemetry)
+scripts/berreleye.py    Combined launcher / doctor
+scripts/integrate.py    Universal harness installer
+docs/                   Architecture, ContextDrop integration, harness matrix
 ```
 
-## Scope and status
-
-- Phases 1–20 implemented in V1 scope; Kubernetes/Kafka/SSO and custom
-  vector DB support are out of scope.
-- Anthropic streaming replays deltas (documented in providers/anthropic.go).
-- Semantic cache: exact-cache primary; pgvector similarity gated behind
-  org opt-in + threshold + compatible params (§23–24).
-- `ENCRYPTION_KEY` unset → provider secrets stored with a dev-only key
-  and flagged `dev_only: true`; set a real key for production.
-- Mock provider usage is word-estimated and marked `Estimated=true`;
-  dashboard labels estimates as estimates, never as money saved.
-
-## Releases
-
-Pushing a `v*` tag builds and publishes the gateway, ML service, and web
-images to GHCR, then creates a GitHub Release:
-
-```bash
-git tag v1.0.0
-git push origin v1.0.0
-```
-
-The three images are published publicly to GHCR as
-`ghcr.io/cyberboynitin/berreleye-{gateway,ml-service,web}`.
-Users then run `docker compose -f docker-compose.release.yml up -d`.
+---
 
 ## Testing
 
 ```bash
 cd apps/gateway && go test ./...
+cd apps/contextdrop && cargo test -p contextdrop-core -p contextdrop-mcp
 cd apps/ml-service && python -m pytest -q
-cd apps/web && npx tsc --noEmit && npm run build
-node scripts/load-test.mjs --base http://localhost:8080 --key $KEY
+cd apps/web && npx tsc --noEmit
 ```
 
-Critical coverage: tenant isolation, revoked keys, secret redaction,
-streaming, retry/fallback, 429 retry, semantic-cache tenancy, PII scope,
-cost math, shadow-no-reroute, auto-routing, budgets, DB-backed dashboard,
-failed-provider recording, OFF-respects-choice.
+Critical coverage: tenant isolation, revoked keys, secret redaction, streaming,
+retry/fallback, 429 retry, semantic-cache tenancy, PII scope, cost math,
+shadow-no-reroute, auto-routing, budgets, and ContextDrop fail-open behavior.
 
-## Env vars
+---
 
-See `.env.example`: `DATABASE_URL REDIS_URL ENCRYPTION_KEY
-SESSION_SECRET OPENAI_API_KEY ANTHROPIC_API_KEY ML_SERVICE_URL
-NEXT_PUBLIC_API_URL`. Never commit real credentials; never put provider
-keys in `NEXT_PUBLIC_*`.
+## Security and privacy
+
+- The engine is local-only by default. It opens no sockets, sends no telemetry,
+  and makes no model calls. Docker binds it on a private network only.
+- Compression is deterministic and auditable: the gateway records sizes and
+  counts, never message content. Protected evidence must pass before output is
+  used.
+- Gateway API keys are sha256 at rest; provider secrets AES-256-GCM; raw PII is
+  scrubbed from logs and never written to analytics.
+- `ENCRYPTION_KEY` unset means provider secrets use a dev-only key and are
+  flagged `dev_only: true`. Set a real key in production.
+- The installer backs up every file it edits and stores only whether an API key
+  was configured — never the key itself — in `~/.config/berreleye/integration.json`.
+
+See [SECURITY.md](SECURITY.md) and
+[apps/contextdrop/docs/THREAT_MODEL.md](apps/contextdrop/docs/THREAT_MODEL.md).

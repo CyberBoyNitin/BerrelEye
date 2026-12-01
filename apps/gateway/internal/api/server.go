@@ -12,6 +12,7 @@ import (
 	"github.com/CyberBoyNitin/BerrelEye/apps/gateway/internal/auth"
 	"github.com/CyberBoyNitin/BerrelEye/apps/gateway/internal/cache"
 	"github.com/CyberBoyNitin/BerrelEye/apps/gateway/internal/config"
+	"github.com/CyberBoyNitin/BerrelEye/apps/gateway/internal/contextdrop"
 	"github.com/CyberBoyNitin/BerrelEye/apps/gateway/internal/gateway"
 	"github.com/CyberBoyNitin/BerrelEye/apps/gateway/internal/health"
 	"github.com/CyberBoyNitin/BerrelEye/apps/gateway/internal/observability"
@@ -22,12 +23,13 @@ import (
 )
 
 type Server struct {
-	cfg     *config.Config
-	store   store.Store
-	cache   *cache.Cache
-	limiter *ratelimit.Limiter
-	health  *health.Tracker
-	mux     *http.ServeMux
+	cfg         *config.Config
+	store       store.Store
+	cache       *cache.Cache
+	limiter     *ratelimit.Limiter
+	health      *health.Tracker
+	contextDrop *contextdrop.Client
+	mux         *http.ServeMux
 }
 
 func New(cfg *config.Config, st store.Store) *Server {
@@ -39,6 +41,9 @@ func New(cfg *config.Config, st store.Store) *Server {
 		}
 	}
 	s := &Server{cfg: cfg, store: st, cache: cache.New(cfg.RedisURL), limiter: ratelimit.New(rdb), health: health.New(), mux: http.NewServeMux()}
+	if cfg.ContextDropURL != "" {
+		s.contextDrop = contextdrop.New(cfg.ContextDropURL, cfg.ContextDropTimeout)
+	}
 	s.routes()
 	return s
 }
@@ -78,7 +83,7 @@ func (s *Server) withMiddleware(next http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
 			w.Header().Add("Vary", "Origin")
 		}
-		w.Header().Set("Access-Control-Expose-Headers", "X-Request-Id, Retry-After")
+		w.Header().Set("Access-Control-Expose-Headers", "X-Request-Id, Retry-After, X-ContextDrop-Applied, X-ContextDrop-Saved-Bytes, X-ContextDrop-Messages, X-ContextDrop-Tokens-Saved, X-ContextDrop-Reduction")
 		if r.Method == http.MethodOptions {
 			w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-AI-Cache, X-Request-Id")

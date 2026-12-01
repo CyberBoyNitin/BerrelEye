@@ -9,6 +9,8 @@ const nextConfig = {
   output: "standalone",
   // Pin the workspace root so Turbopack does not pick up lockfiles above the repo.
   turbopack: { root },
+  // Do not generate an untracked AGENTS.md on every dev server start.
+  agentRules: false,
 };
 
 export default nextConfig;

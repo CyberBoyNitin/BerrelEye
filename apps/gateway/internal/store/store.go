@@ -85,4 +85,9 @@ type Store interface {
 	InsertRequestCost(c *models.RequestCost) error
 	UpsertModelPrice(p *models.ModelPrice) error
 	ListModelPrices() ([]*models.ModelPrice, error)
+
+	// ContextDrop automatic compression telemetry (sizes only, never content)
+	InsertCompression(c *models.CompressionRecord) error
+	ListCompressions(orgID string, limit int) ([]*models.CompressionRecord, error)
+	CompressionSummary(orgID string, since time.Time) (*models.CompressionSummary, error)
 }

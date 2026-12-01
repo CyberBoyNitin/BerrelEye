@@ -1,14 +1,17 @@
 # Architecture
 
 ```
-CLIENT → GATEWAY (:8080 /v1/*) → ROUTING/SECURITY/CACHE → PROVIDER → GATEWAY → CLIENT
-                    ↓ telemetry (requests, costs, decisions, attempts, events)
+CLIENT → GATEWAY (:8080 /v1/*) → CONTEXTDROP → ROUTING/SECURITY/CACHE → PROVIDER → GATEWAY → CLIENT
+                    ↕ local HTTP (:8787, deterministic, evidence-preserving)
+               ContextDrop engine (core + loopback API + stdio MCP server)
+                    ↓ telemetry (requests, costs, decisions, attempts, events, compression)
                Postgres (durable) + Redis (limits/cache) + ML service (PII/embed/classify, optional)
                     ↓ session-cookie dashboard API (/api/*)
                Next.js (:3000, server-rendered, no secrets in browser)
 ```
 
 Request lifecycle: authenticate (API key sha256) → validate →
+ContextDrop compression (eligible tool messages, fail-open) →
 policy → budget → PII detect/tokenize → exact-cache lookup →
 routing analysis (always recorded) → provider exec with
 backoff+jitter retry + capability-checked fallback → PII restore →
@@ -26,7 +29,8 @@ demands it.
 - Dashboard `/api/*`: auth (signup/login/logout/me), keys, providers
   (secrets never returned), models, routing (GET/PUT), requests,
   request detail (+decision/attempts/events), overview, analytics/*,
-  security/events, budgets, audit, onboarding.
+  security/events, budgets, audit, onboarding, /api/context (compression
+  summary, recent passes, engine health).
 
 # Deployment
 

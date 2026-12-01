@@ -40,3 +40,8 @@ func Scrub(s string) string {
 func Info(msg string, args ...any) {
 	slog.Info(Scrub(msg), args...)
 }
+
+// Warn records a non-fatal degradation. Callers must not pass request content.
+func Warn(msg string, args ...any) {
+	slog.Warn(Scrub(msg), args...)
+}

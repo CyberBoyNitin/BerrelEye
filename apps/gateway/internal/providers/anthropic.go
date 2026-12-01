@@ -55,6 +55,9 @@ func (Anthropic) ChatCompletion(ctx context.Context, model string, messages []mo
 	if p.Temperature != nil {
 		body["temperature"] = *p.Temperature
 	}
+	if p.TopP != nil {
+		body["top_p"] = *p.TopP
+	}
 	maxTok := 1024
 	if p.MaxTokens != nil {
 		maxTok = *p.MaxTokens
